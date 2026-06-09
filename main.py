@@ -1,8 +1,7 @@
-
 import tkinter as tk
 from tkinter import ttk
-from pynput.mouse import Controller, Button
-from pynput import keyboard
+from pynput.mouse import Controller as MouseController, Button
+from pynput.keyboard import Controller as KeyController, Key, Listener
 import threading
 import time
 import json
@@ -12,9 +11,8 @@ DATA_DIR = os.path.join(os.path.expanduser("~"), ".rendatool")
 os.makedirs(DATA_DIR, exist_ok=True)  # フォルダーがなければ自動作成
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 
-# SETTINGS_FILE = "settings.json"
-
-mouse = Controller()
+mouse = MouseController()
+keyboard_controller = KeyController()  # キー操作用のコントローラーを追加
 running = False
 click_count = 0
 current_cps = 0
@@ -34,6 +32,8 @@ def save_settings():
         "left": left_var.get(),
         "right": right_var.get(),
         "middle": middle_var.get(),
+        "shift_hold": shift_var.get(),      # 設定の保存を追加
+        "ctrl_hold": ctrl_var.get(),        # 設定の保存を追加
         "topmost": topmost_var.get()
     }
 
@@ -55,6 +55,8 @@ def load_settings():
         left_var.set(data.get("left", True))
         right_var.set(data.get("right", False))
         middle_var.set(data.get("middle", False))
+        shift_var.set(data.get("shift_hold", False))  # 設定の読み込みを追加
+        ctrl_var.set(data.get("ctrl_hold", False))    # 設定の読み込みを追加
         topmost_var.set(data.get("topmost", False))
 
     except Exception:
@@ -69,25 +71,38 @@ def update_labels():
 def click_loop():
     global running, click_count
 
-    while running:
-        try:
-            interval_ms = max(1, int(interval_var.get()))
-        except ValueError:
-            interval_ms = 10
+    # スタート時にチェックが入っていればキーを押しっぱなしにする
+    if shift_var.get():
+        keyboard_controller.press(Key.shift)
+    if ctrl_var.get():
+        keyboard_controller.press(Key.ctrl)
 
-        if left_var.get():
-            mouse.click(Button.left)
-            click_count += 1
+    try:
+        while running:
+            try:
+                interval_ms = max(1, int(interval_var.get()))
+            except ValueError:
+                interval_ms = 10
 
-        if right_var.get():
-            mouse.click(Button.right)
-            click_count += 1
+            if left_var.get():
+                mouse.click(Button.left)
+                click_count += 1
 
-        if middle_var.get():
-            mouse.click(Button.middle)
-            click_count += 1
+            if right_var.get():
+                mouse.click(Button.right)
+                click_count += 1
 
-        time.sleep(interval_ms / 1000)
+            if middle_var.get():
+                mouse.click(Button.middle)
+                click_count += 1
+
+            time.sleep(interval_ms / 1000)
+    finally:
+        # ループを抜けた時（停止時）、あるいはエラー終了時に確実にキーを離す
+        if shift_var.get():
+            keyboard_controller.release(Key.shift)
+        if ctrl_var.get():
+            keyboard_controller.release(Key.ctrl)
 
 
 def start_clicking():
@@ -186,7 +201,7 @@ def update_topmost():
 
 
 def listener_thread():
-    listener = keyboard.Listener(on_press=on_key_press)
+    listener = Listener(on_press=on_key_press)
     listener.start()
     listener.join()
 
@@ -198,11 +213,13 @@ def on_close():
 
 root = tk.Tk()
 root.title("連打ツール")
-root.geometry("400x420")
+root.geometry("400x480")  # チェックボックスが増えたため、縦幅を少し広げました
 
 left_var = tk.BooleanVar(value=True)
 right_var = tk.BooleanVar()
 middle_var = tk.BooleanVar()
+shift_var = tk.BooleanVar()  # 新設
+ctrl_var = tk.BooleanVar()   # 新設
 topmost_var = tk.BooleanVar()
 interval_var = tk.StringVar(value="10")
 
@@ -230,6 +247,10 @@ ttk.Button(
 ttk.Checkbutton(root, text="左クリック", variable=left_var).pack(anchor="w", padx=20)
 ttk.Checkbutton(root, text="右クリック", variable=right_var).pack(anchor="w", padx=20)
 ttk.Checkbutton(root, text="中クリック", variable=middle_var).pack(anchor="w", padx=20)
+
+# キー固定用のチェックボックス UIの追加
+ttk.Checkbutton(root, text="Shiftキーを押しっぱなしにする", variable=shift_var, command=save_settings).pack(anchor="w", padx=20)
+ttk.Checkbutton(root, text="Ctrlキーを押しっぱなしにする", variable=ctrl_var, command=save_settings).pack(anchor="w", padx=20)
 
 ttk.Checkbutton(
     root,
